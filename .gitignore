@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+.omc/
+CLAUDE.md
+CRANE_SUMMARY.pdf
+CRANE_SUMMARY.md
+*.out
+*.err
+*.sh
+saved*/
+data/
+per_sample/
+figures/
