@@ -1,10 +1,115 @@
 # CRANE: Conformal Prediction Framework for Multimodal Sentiment Regression
 
-Distribution-free prediction intervals with finite-sample coverage guarantees for multimodal sentiment analysis (MSA).
+Distribution-free prediction intervals with finite-sample coverage guarantees for
+multimodal sentiment analysis (MSA).
 
-## Overview
+This repository accompanies the manuscript *"When Marginal Coverage Is Not Enough:
+Reliability of Automated Sentiment Inference on Social Media."* It contains the
+predictor, the four conformal calibration variants compared in the paper, and a
+script that regenerates the grouping and macro-coverage tables from saved
+per-seed predictions without retraining.
 
-CRANE applies conformal prediction to benchmark MSA regression tasks (CMU-MOSI, CMU-MOSEI, CH-SIMS v2) using a calibration-preserving protocol that correctly isolates the calibration set from model selection. The main result: uncalibrated MC Dropout intervals cover ~30% of test labels at a 90% target; conformal calibration restores coverage to 89–92% across all three datasets and four CP variants.
+## What the code does
+
+CRANE combines a Text+Audio predictor (RoBERTa / Data2Vec for English, Chinese
+RoBERTa / Chinese HuBERT for Chinese, with Uncertainty-Based Gating fusion) with
+post-hoc conformal calibration on a held-out set. Four variants are compared at
+four nominal coverage levels over 20 independent training runs:
+
+| Variant | Nonconformity score | Needs at inference |
+|---|---|---|
+| Split | abs(y - yhat), one global threshold | residuals only |
+| Adaptive | abs(y - yhat) / sigma_tilde, width scales with sigma_tilde | MC Dropout sigma per sample |
+| Localized | kernel-weighted residuals | bandwidth from a calibration subsplit |
+| Mondrian | abs(y - yhat) within polarity group | true label (oracle diagnostic) |
+
+**Grouping thresholds.** The polarity partition used throughout the paper is
+`Neutral := |y| <= thr` with `thr = 1.0` on CMU-MOSI and CMU-MOSEI and `thr = 0.3`
+on CH-SIMS v2. The single source of truth is `NEUTRAL_THR` in
+`utils/conformal.py`; every function that groups by polarity takes this value as
+an argument. Do not rely on the default `neutral_thr=0.0`, which splits on sign
+and does not reproduce the paper's numbers.
+
+## Installation
+
+```bash
+pip install -r requirements.txt
+```
+
+Python 3.9+ with a CUDA-capable GPU is recommended. Pretrained encoders are
+downloaded from the Hugging Face hub on first use; set `HF_HOME` to a local
+directory if the compute nodes are offline.
+
+## Data preparation
+
+The loaders expect this layout relative to the repository root:
+
+```
+data/
+  MOSI/
+    label.csv      # video_id, clip_id, text, label, mode
+    wav/
+  MOSEI/
+    label.csv
+    wav/
+  SIMS/
+    label.csv
+    wav/
+```
+
+`mode` must be one of `train`, `valid`, `test`. CMU-MOSI and CMU-MOSEI use the
+standard splits; CH-SIMS v2 is used with 4,401 of the 4,402 released clips (two
+clips are absent from our processed label file, and the 1,034-clip test split is
+complete). Audio is resampled to 16 kHz and encoded per clip.
+
+## Running an experiment
+
+```bash
+# CMU-MOSI, Text+Audio, one seed, full conformal analysis
+python run.py --dataset mosi --modality both --seed 0 --lr 5e-6
+
+# CMU-MOSEI
+python run.py --dataset mosei --modality both --seed 0 --lr 8e-6
+
+# CH-SIMS v2 (Chinese encoders are selected automatically)
+python run.py --dataset sims --modality both --seed 0 --lr 5e-6
+```
+
+Useful flags: `--point_protocol` (`crane` or `sage`), `--checkpoint_filter`
+(selects the checkpoint family, e.g. `RH_loss`), `--cp_seed_mode` (lighter
+bandwidth search for seed sweeps), `--skip_cp`, `--skip_figures`.
+
+Reported numbers average **20 seeds** per dataset (`seed = 0..19`), each trained
+with a fixed checkpoint-selection rule. The original validation split is reserved
+for conformal calibration and is never touched during training or model
+selection; an early-stopping split of about 7.7% is carved out of the training
+split instead.
+
+## Reproducing the reported results
+
+Per-seed predictions are stored as `RH_loss.npz` under
+`saved/<dataset>/seed_<k>_lr_<lr>/`, with the keys `cal_y`, `cal_mc_mean`,
+`cal_mc_std`, `test_y`, `test_mc_mean`, `test_mc_std`. Given a directory of such
+runs, the grouping tables and macro coverage are reproduced without retraining:
+
+```bash
+python analyze_grouping.py --run-root per_sample/saved_datafix_baseline
+```
+
+For each dataset at alpha = 0.10 this prints the marginal coverage, mean interval
+width, worst true-polarity group coverage and macro (unweighted group-mean)
+coverage, for Split CP, predicted-polarity grouping and MC-sigma tercile grouping.
+Two conventions matter and are implemented there: the calibration groups of the
+deployable variants are assigned from the *prediction*, while the reported "worst
+group" is always the minimum over the *true*-polarity groups, with per-group
+coverage averaged over seeds before the minimum is taken.
+
+Point-prediction results (MAE, correlation, ACC/F1) are regenerated by
+`regenerate_figures.py` from the same runs.
+
+## Citation
+
+If you use this code, please cite the manuscript above.
 
 ## License
 

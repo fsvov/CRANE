@@ -208,9 +208,10 @@ class ConformalMetrics:
         )
 
     @staticmethod
-    def format_conditional_sentiment(y_true, y_pred, lower, upper):
+    def format_conditional_sentiment(y_true, y_pred, lower, upper, neutral_thr=0.0):
         from utils.conformal import conditional_coverage_by_sentiment
-        results = conditional_coverage_by_sentiment(y_true, y_pred, lower, upper)
+        results = conditional_coverage_by_sentiment(
+            y_true, y_pred, lower, upper, neutral_thr=neutral_thr)
         lines = []
         def _fmt(value):
             return "N/A" if np.isnan(value) else f"{value:.4f}"

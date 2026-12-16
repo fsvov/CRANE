@@ -24,18 +24,32 @@ def compute_interval_score(
     penalty_high = (2.0 / alpha) * (y_true - upper) * (y_true > upper)
     return np.mean(width + penalty_low + penalty_high)
 
+# Neutral band used throughout the manuscript: Neutral is |y| <= thr
+# (labels lie in [-3, 3] for MOSI/MOSEI and in [-1, 1] for CH-SIMS v2).
+NEUTRAL_THR: Dict[str, float] = {"mosi": 1.0, "mosei": 1.0, "sims": 0.3}
+
+
 def conditional_coverage_by_sentiment(
-    y_true: ArrayLike, y_pred: ArrayLike, lower: ArrayLike, upper: ArrayLike
+    y_true: ArrayLike,
+    y_pred: ArrayLike,
+    lower: ArrayLike,
+    upper: ArrayLike,
+    neutral_thr: float = 0.0,
 ) -> Dict[str, Dict[str, float]]:
-    """Conditional coverage by negative / neutral / positive."""
+    """Conditional coverage by negative / neutral (|y| <= neutral_thr) / positive.
+
+    Pass ``neutral_thr=NEUTRAL_THR[dataset]`` to match the manuscript. The
+    default of 0.0 keeps the historical behaviour of treating only exact zeros
+    as Neutral, which is almost empty on continuous labels.
+    """
     yt = np.asarray(y_true).flatten()
     yp = np.asarray(y_pred).flatten()
     lo = np.asarray(lower).flatten()
     up = np.asarray(upper).flatten()
 
-    negative = yt < 0
-    neutral = yt == 0
-    positive = yt > 0
+    neutral = np.abs(yt) <= neutral_thr
+    negative = yt < -neutral_thr
+    positive = yt > neutral_thr
 
     results = {}
     for label, mask in [("Negative", negative), ("Neutral", neutral), ("Positive", positive)]:
@@ -421,12 +435,18 @@ class MondrianConformalPredictor:
             upper[mask] = yp[mask] + q
         return lower, upper
 
-def sentiment_group(y: ArrayLike) -> NDArray[np.object_]:
-    """Map continuous sentiment to polarity group: negative, neutral, positive."""
+def sentiment_group(y: ArrayLike, neutral_thr: float = 0.0) -> NDArray[np.object_]:
+    """Map continuous sentiment to polarity group: negative, neutral, positive.
+
+    Neutral is ``|y| <= neutral_thr``. The manuscript uses
+    ``NEUTRAL_THR[dataset]`` (1.0 on MOSI and MOSEI, 0.3 on CH-SIMS v2), so any
+    caller reproducing the paper's group-conditional numbers must pass it. The
+    default of 0.0 splits on sign and is kept only for backward compatibility.
+    """
     y = np.asarray(y).flatten()
     groups = np.full_like(y, "neutral", dtype=object)
-    groups[y < 0] = "negative"
-    groups[y > 0] = "positive"
+    groups[y < -neutral_thr] = "negative"
+    groups[y > neutral_thr] = "positive"
     return groups
 
 def mc_dropout_interval(

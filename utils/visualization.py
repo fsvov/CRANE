@@ -277,7 +277,7 @@ def conditional_coverage(sentiment_cond, bucket_cond):
         return ax_width, ax_cov
 
     axw, ax = _panel_axes(0)
-    sentiments = ['Negative\n(y<0)', 'Neutral\n(y=0)', 'Positive\n(y>0)']
+    sentiments = ['Negative', 'Neutral', 'Positive']
     sent_names = ['Negative', 'Neutral', 'Positive']
     covs = np.array([sentiment_cond.get(s, {}).get('coverage', np.nan) for s in sent_names], dtype=float)
     counts = [sentiment_cond.get(s, {}).get('count', 0) for s in sent_names]

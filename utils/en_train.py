@@ -14,7 +14,7 @@ import numpy as np
 from utils.data_loader import data_loader
 from utils.conformal import (SplitConformalPredictor, MCAdaptiveConformalPredictor,
                               LocalizedConformalPredictor, DensityScorePredictor,
-                              MondrianConformalPredictor, sentiment_group,
+                              MondrianConformalPredictor, sentiment_group, NEUTRAL_THR,
                               mc_dropout_interval,
                               residual_bootstrap_interval,
                               ClassificationConformalPredictor,
@@ -726,8 +726,9 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
         adaptive_cp = MCAdaptiveConformalPredictor()
         adaptive_cp.calibrate(y_true_cal, y_pred_cal, mc_std_cal)
         boot_fn = lambda a: residual_bootstrap_interval(y_true_cal, y_pred_cal, y_pred_test, a)
-        cal_groups = sentiment_group(y_true_cal)
-        test_groups = sentiment_group(y_true_test)
+        neutral_thr = NEUTRAL_THR[self.config.dataset]
+        cal_groups = sentiment_group(y_true_cal, neutral_thr)
+        test_groups = sentiment_group(y_true_test, neutral_thr)
         mondrian_cp = MondrianConformalPredictor()
         mondrian_cp.calibrate(y_true_cal, y_pred_cal, cal_groups)
         loc_scores = np.abs(np.asarray(y_true_cal).flatten() - np.asarray(y_pred_cal).flatten())
@@ -937,7 +938,9 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
             for a in alphas:
                 ps = cls_cp.predict(y_pred_test, a)
                 set_dists[a] = classification_set_metrics(y_true_test, ps, cls_mapper)['size_distribution']
-            sent_cond = conditional_coverage_by_sentiment(y_true_test, y_pred_test, adapt_lo, adapt_up)
+            sent_cond = conditional_coverage_by_sentiment(
+                y_true_test, y_pred_test, adapt_lo, adapt_up,
+                neutral_thr=NEUTRAL_THR[self.config.dataset])
             buck_cond = conditional_coverage_by_bucket(
                 y_pred_test, y_true_test, adapt_lo, adapt_up,
                 label_range=1.0 if is_sims else 3.0)
