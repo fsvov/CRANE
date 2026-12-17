@@ -40,7 +40,7 @@ python run.py --dataset sims  --modality both --seed 0 --lr 5e-6   # same flags
 ```
 
 Flags: `--point_protocol {crane,sage}`, `--checkpoint_filter`, `--cp_seed_mode`,
-`--skip_cp`, `--skip_figures`. Reported numbers average seeds 0-19; the original
+`--skip_cp`, `--skip_figures`. Reported numbers average seeds 1-20 (the saved runs are named `seed_1` to `seed_20`); the original
 validation split is reserved for calibration, with an early-stopping split of about
 7.7% carved out of the training split.
 

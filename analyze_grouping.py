@@ -107,15 +107,23 @@ def variant_macro(dataset, runs, alpha):
         for name, (lo, up) in intervals.items():
             hit = (yt >= lo) & (yt <= up)
             per = [float(hit[grp == g].mean()) for g in ("negative", "neutral", "positive")]
-            rec = out.setdefault(name, {"cov": [], "macro": [], "range": [], "width": [], "is": []})
+            rec = out.setdefault(name, {"cov": [], "per": [], "width": []})
             rec["cov"].append(float(hit.mean()))
-            rec["macro"].append(float(np.mean(per)))
-            rec["range"].append(float(max(per) - min(per)))
+            rec["per"].append(per)
             rec["width"].append(float(np.mean(up - lo)))
 
     summary = {}
     for name, rec in out.items():
-        summary[name] = {k: float(np.mean(v)) for k, v in rec.items()}
+        # Average each group over seeds first, then take the range, so the range
+        # is on the same footing as the macro mean (a range of per-seed ranges is
+        # not).
+        g_mean = np.nanmean(np.array(rec["per"], dtype=float), axis=0)
+        summary[name] = {
+            "cov": float(np.mean(rec["cov"])),
+            "macro": float(np.nanmean(g_mean)),
+            "range": float(np.nanmax(g_mean) - np.nanmin(g_mean)),
+            "width": float(np.mean(rec["width"])),
+        }
     return summary
 
 
