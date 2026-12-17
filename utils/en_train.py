@@ -1,5 +1,6 @@
 ﻿import csv
 import math
+import json
 import os
 import re
 import time
@@ -556,6 +557,11 @@ def _metric_row(dataset, checkpoint, test_metrics, method, y_true, y_pred, lo, u
         'interval_score': compute_interval_score(yt, lo, up, alpha),
         'worst_bucket': worst_bucket,
         'worst_bucket_coverage': worst_cov,
+        # Per-run minima must not be averaged across seeds: average each bucket
+        # over seeds first, then take the minimum. This column keeps every bucket
+        # so the manuscript's Table III can be reproduced from these CSVs.
+        'bucket_coverages': json.dumps(
+            {k: v['coverage'] for k, v in buckets.items()}, sort_keys=True),
     }
     for key, value in test_metrics.items():
         row[f'test_{key}'] = value
@@ -592,11 +598,8 @@ def _polarity_rows(dataset, checkpoint, method, alpha, y_true, lo, up):
     yt = np.asarray(y_true).flatten()
     lo = np.asarray(lo).flatten()
     up = np.asarray(up).flatten()
-    groups = [
-        ('negative', yt < 0),
-        ('neutral', yt == 0),
-        ('positive', yt > 0),
-    ]
+    labels = sentiment_group(yt, NEUTRAL_THR[dataset])
+    groups = [(g, labels == g) for g in ('negative', 'neutral', 'positive')]
     rows = []
     for polarity, mask in groups:
         if mask.sum() == 0:
@@ -726,7 +729,7 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
         adaptive_cp = MCAdaptiveConformalPredictor()
         adaptive_cp.calibrate(y_true_cal, y_pred_cal, mc_std_cal)
         boot_fn = lambda a: residual_bootstrap_interval(y_true_cal, y_pred_cal, y_pred_test, a)
-        neutral_thr = NEUTRAL_THR[self.config.dataset]
+        neutral_thr = NEUTRAL_THR[config.dataset]
         cal_groups = sentiment_group(y_true_cal, neutral_thr)
         test_groups = sentiment_group(y_true_test, neutral_thr)
         mondrian_cp = MondrianConformalPredictor()
@@ -847,8 +850,8 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
                 cal_n.append(n)
                 cal_cov_split.append(compute_coverage(y_true_test.flatten(), sl.flatten(), su.flatten()))
                 cal_cov_adapt.append(compute_coverage(y_true_test.flatten(), al.flatten(), au.flatten()))
-                cal_w_split.append(compute_interval_width(sl.flatten(), su.flatten())[1])
-                cal_w_adapt.append(compute_interval_width(al.flatten(), au.flatten())[1])
+                cal_w_split.append(compute_interval_width(sl.flatten(), su.flatten())[0])
+                cal_w_adapt.append(compute_interval_width(al.flatten(), au.flatten())[0])
 
         if not seed_mode:
             masked = {}
@@ -869,7 +872,7 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
                       f"{compute_interval_width(tl.flatten(), tu.flatten())[1]:>10.4f}")
                 print(f"{'Audio-only':<15} {compute_coverage(y_true_test.flatten(), al.flatten(), au.flatten()):>10.4f} "
                       f"{compute_interval_width(al.flatten(), au.flatten())[0]:>10.4f} "
-                      f"{compute_interval_width(al.flatten(), au.flatten())[1]:>10.4f}")
+                      f"{compute_interval_width(al.flatten(), au.flatten())[0]:>10.4f}")
                 masked = {
                     'cal_textonly_mc_mean': yp_text, 'cal_textonly_mc_std': std_text,
                     'test_textonly_mc_mean': yp_text_t, 'test_textonly_mc_std': std_text_t,
@@ -930,7 +933,7 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
                     lo, up = interval_fn(a)
                     pts[a] = (
                         compute_coverage(y_true_test.flatten(), lo.flatten(), up.flatten()),
-                        compute_interval_width(lo.flatten(), up.flatten())[1],
+                        compute_interval_width(lo.flatten(), up.flatten())[0],
                     )
                 cw_results[name] = pts
 
@@ -940,7 +943,7 @@ def run_checkpoint_analyses(config, trainer, model, test_loader, es_loader, cal_
                 set_dists[a] = classification_set_metrics(y_true_test, ps, cls_mapper)['size_distribution']
             sent_cond = conditional_coverage_by_sentiment(
                 y_true_test, y_pred_test, adapt_lo, adapt_up,
-                neutral_thr=NEUTRAL_THR[self.config.dataset])
+                neutral_thr=NEUTRAL_THR[config.dataset])
             buck_cond = conditional_coverage_by_bucket(
                 y_pred_test, y_true_test, adapt_lo, adapt_up,
                 label_range=1.0 if is_sims else 3.0)

@@ -32,9 +32,11 @@ the 1,034-clip test split is complete.
 ## Run
 
 ```bash
-python run.py --dataset mosi  --modality both --seed 0 --lr 5e-6
-python run.py --dataset mosei --modality both --seed 0 --lr 8e-6
-python run.py --dataset sims  --modality both --seed 0 --lr 5e-6
+python run.py --dataset mosi  --modality both --seed 0 --lr 1e-5 \
+    --point_protocol crane --checkpoint_filter RH_loss \
+    --model_save_path ./saved_datafix_baseline/mosi/seed_0_lr_1e-5/
+python run.py --dataset mosei --modality both --seed 0 --lr 8e-6   # same flags
+python run.py --dataset sims  --modality both --seed 0 --lr 5e-6   # same flags
 ```
 
 Flags: `--point_protocol {crane,sage}`, `--checkpoint_filter`, `--cp_seed_mode`,
@@ -44,7 +46,7 @@ validation split is reserved for calibration, with an early-stopping split of ab
 
 ## Reproduce the grouping tables
 
-Per-seed predictions live in `saved/<dataset>/seed_<k>_lr_<lr>/RH_loss.npz`
+Per-seed predictions live in `saved_datafix_baseline/<dataset>/seed_<k>_lr_<lr>/RH_loss.npz`
 (`cal_y`, `cal_mc_mean`, `cal_mc_std`, `test_y`, `test_mc_mean`, `test_mc_std`).
 
 ```bash

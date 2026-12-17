@@ -5,8 +5,9 @@ Tables covered
 * Deployable grouping (manuscript Table S8): Split, predicted-polarity grouping,
   and MC-sigma tercile grouping, each with mean coverage, mean interval width and
   the worst true-polarity group coverage.
-* Macro coverage: unweighted mean of the Negative / Neutral / Positive coverage,
-  for the four CP variants (used in the main-text discussion of Table III).
+* Macro coverage and the polarity range: unweighted mean of the Negative /
+  Neutral / Positive coverage and max-min across those groups, for four CP
+  variants (Split, Adaptive, Localized, oracle Mondrian) with ``--macro``.
 
 Conventions (must match the manuscript)
 ---------------------------------------
@@ -75,6 +76,47 @@ def group_coverages(y, lo, up, groups):
         m = groups == g
         out[g] = float(np.mean((y[m] >= lo[m]) & (y[m] <= up[m]))) if m.sum() else float("nan")
     return out
+
+
+def variant_macro(dataset, runs, alpha):
+    """Macro coverage and polarity range for the four CP variants."""
+    from utils.conformal import MCAdaptiveConformalPredictor, LocalizedConformalPredictor
+
+    thr = NEUTRAL_THR[dataset]
+    out = {}
+    for d in runs:
+        yc, pc, sc = d["cal_y"], d["cal_mc_mean"], d["cal_mc_std"]
+        yt, pt, st = d["test_y"], d["test_mc_mean"], d["test_mc_std"]
+        grp = sentiment_group(yt, thr)
+
+        split = SplitConformalPredictor()
+        split.calibrate(yc, pc)
+        adapt = MCAdaptiveConformalPredictor()
+        adapt.calibrate(yc, pc, sc)
+        loc = LocalizedConformalPredictor()
+        loc.calibrate(yc, pc, sc, np.abs(yc - pc), alpha=alpha)
+        mcp = MondrianConformalPredictor()
+        mcp.calibrate(yc, pc, sentiment_group(yc, thr))
+
+        intervals = {
+            "Split": split.predict(pt, alpha),
+            "Adaptive": adapt.predict(pt, st, alpha),
+            "Localized": loc.predict(pt, st, alpha),
+            "Mondrian": mcp.predict(pt, sentiment_group(yt, thr), alpha),
+        }
+        for name, (lo, up) in intervals.items():
+            hit = (yt >= lo) & (yt <= up)
+            per = [float(hit[grp == g].mean()) for g in ("negative", "neutral", "positive")]
+            rec = out.setdefault(name, {"cov": [], "macro": [], "range": [], "width": [], "is": []})
+            rec["cov"].append(float(hit.mean()))
+            rec["macro"].append(float(np.mean(per)))
+            rec["range"].append(float(max(per) - min(per)))
+            rec["width"].append(float(np.mean(up - lo)))
+
+    summary = {}
+    for name, rec in out.items():
+        summary[name] = {k: float(np.mean(v)) for k, v in rec.items()}
+    return summary
 
 
 def load_runs(run_root, dataset):
@@ -152,6 +194,8 @@ def main():
     ap.add_argument("--run-root", default=DEFAULT_RUN_ROOT)
     ap.add_argument("--datasets", nargs="+", default=["mosi", "mosei", "sims"])
     ap.add_argument("--alpha", type=float, default=0.10)
+    ap.add_argument("--macro", action="store_true",
+                    help="also report macro coverage and polarity range for the four CP variants")
     args = ap.parse_args()
 
     print(f"# alpha = {args.alpha}, run root = {args.run_root}")
@@ -170,6 +214,11 @@ def main():
                 f"   worst={r['worst_group']}"
             )
         print(f"{'':<7}(n_seeds={len(runs)})")
+        if args.macro:
+            print(f"{'':<7}-- macro / range over the three polarity groups (alpha={args.alpha})")
+            for name, v in variant_macro(ds, runs, args.alpha).items():
+                print(f"{'':<7}{name:<12} marg={v['cov']:.3f} macro={v['macro']:.3f} "
+                      f"range={100*v['range']:.1f}pp width={v['width']:.2f}")
 
 
 if __name__ == "__main__":
